@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible PAM defect (not a vulnerability)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not submit secrets, databases, private AgentPacks, or security exploits."
+  - type: input
+    id: version
+    attributes: {label: PAM version}
+    validations: {required: true}
+  - type: textarea
+    id: environment
+    attributes: {label: Environment, description: "Python, OS, MCP SDK/client if relevant"}
+    validations: {required: true}
+  - type: textarea
+    id: reproduction
+    attributes: {label: Minimal reproduction}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: Expected behavior}
+    validations: {required: true}
+  - type: textarea
+    id: actual
+    attributes: {label: Actual behavior}
+    validations: {required: true}

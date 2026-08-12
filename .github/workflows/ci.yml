@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and development tools
+        run: python -m pip install -e ".[dev]"
+      - name: Unit tests
+        run: python -m pytest
+      - name: Type check
+        run: python -m mypy src/pam
+      - name: Lint
+        run: python -m ruff check .
+      - name: Compile check
+        run: python -m compileall -q src tests examples
+      - name: Build wheel
+        if: matrix.python-version == '3.13'
+        run: python -m pip wheel . --no-deps --no-build-isolation -w dist
+
+  mcp:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - python-version: "3.11"
+            mcp-spec: "mcp>=1.2,<2"
+          - python-version: "3.12"
+            mcp-spec: "mcp>=2,<3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install project and selected MCP SDK
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pip install "${{ matrix.mcp-spec }}"
+      - name: MCP stdio integration
+        run: python -m pytest tests/test_mcp_api.py tests/test_mcp_stdio.py
