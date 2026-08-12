@@ -27,9 +27,10 @@ from pam.models import (
     normalize_text,
     utc_now,
 )
+from pam.replay import ReplaySuite, run_replay_suite
 from pam.risk import assess_prompt_injection
 from pam.store import SQLiteStore
-from pam.store_protocol import DataGovernanceStore, Store
+from pam.store_protocol import DataGovernanceStore, EmbeddingCacheStore, Store
 
 ALLOWED_TRANSITIONS: dict[AssetStatus, set[AssetStatus]] = {
     AssetStatus.CANDIDATE: {AssetStatus.ACTIVE, AssetStatus.REJECTED, AssetStatus.ARCHIVED},
@@ -558,6 +559,79 @@ class PAMService:
         )
         return updated
 
+    def execute_skill_replay(
+        self,
+        asset_id: str,
+        suite_path: str | Path,
+        *,
+        actor: str = "human-cli",
+    ) -> Asset:
+        candidate = self.store.get_asset(asset_id)
+        if candidate.kind is not AssetKind.SKILL or candidate.status is not AssetStatus.CANDIDATE:
+            raise ValueError("only a Skill candidate can be replayed")
+        suite_file = Path(suite_path).expanduser().resolve()
+        try:
+            suite_file.relative_to(self.config.project_path.resolve())
+        except ValueError as error:
+            raise PermissionDeniedError("replay suite must stay inside project_path") from error
+        suite, suite_sha256 = ReplaySuite.load(suite_file)
+        cases = run_replay_suite(
+            suite,
+            cwd=self.config.project_path.resolve(),
+            default_timeout=self.config.validation_timeout_seconds,
+            output_limit=self.config.validation_output_limit,
+        )
+        passed = sum(item["passed"] is True for item in cases)
+        total = len(cases)
+        rate = passed / total
+        result = {
+            "suite": suite.name,
+            "suite_path": str(suite_file),
+            "suite_sha256": suite_sha256,
+            "description": suite.description,
+            "passed": passed,
+            "total": total,
+            "success_rate": round(rate, 6),
+            "required_rate": self.config.skill_replay_success_threshold,
+            "accepted": rate >= self.config.skill_replay_success_threshold,
+            "cases": cases,
+            "recorded_at": utc_now(),
+            "content_sha256": hashlib.sha256(candidate.content.encode("utf-8")).hexdigest(),
+            "actor": actor,
+        }
+        evidence = Evidence(
+            source_type="skill-replay",
+            source_ref=str(suite_file),
+            excerpt=f"Replay {suite.name}: {passed}/{total} passed",
+            actor=actor,
+            metadata={
+                "suite_sha256": suite_sha256,
+                "success_rate": result["success_rate"],
+                "accepted": result["accepted"],
+            },
+        )
+        self.store.save_evidence(evidence)
+        updated = replace(
+            candidate,
+            evidence_ids=tuple(dict.fromkeys((*candidate.evidence_ids, evidence.id))),
+            version=candidate.version + 1,
+            updated_at=utc_now(),
+            metadata={**candidate.metadata, "skill_replay": result},
+        )
+        self.store.save_asset(updated, actor=actor)
+        self.store.record_audit(
+            "skill_replay_execute",
+            asset_id=asset_id,
+            actor=actor,
+            details={
+                "suite": suite.name,
+                "suite_sha256": suite_sha256,
+                "passed": passed,
+                "total": total,
+            },
+        )
+        return updated
+
     def review_skill(self, asset_id: str) -> dict[str, Any]:
         asset = self.store.get_asset(asset_id)
         if asset.kind is not AssetKind.SKILL:
@@ -644,9 +718,7 @@ class PAMService:
         reranked: list[SearchResult] = []
         for result in by_id.values():
             asset = result.asset
-            vector = self.embedding_provider.embed(
-                f"{asset.name}\n{asset.description}\n{asset.content}"
-            )
+            vector = self._asset_embedding(asset)
             semantic = cosine_similarity(query_vector, vector)
             score = (keyword_weight * result.score + embedding_weight * semantic) / total_weight
             explanation = dict(result.explanation or {}) if explain else None
@@ -667,6 +739,35 @@ class PAMService:
                 )
             )
         return sorted(reranked, key=lambda item: item.score, reverse=True)[:limit]
+
+    def rebuild_embeddings(
+        self,
+        *,
+        scope: Scope | None = None,
+        include_history: bool = False,
+    ) -> dict[str, Any]:
+        if self.embedding_provider is None:
+            raise ValueError("embedding rebuild requires retrieval_mode=hybrid")
+        if not isinstance(self.store, EmbeddingCacheStore):
+            raise NotImplementedError("the configured Store does not support embedding cache")
+        statuses = [AssetStatus.ACTIVE, AssetStatus.CANDIDATE]
+        if include_history:
+            statuses.extend((AssetStatus.ARCHIVED, AssetStatus.REJECTED))
+        assets = self.store.list_assets(statuses=statuses, scope=scope, limit=10000)
+        cached_assets = self.store.list_assets(scope=scope, limit=10000)
+        provider = self._embedding_cache_key()
+        cleared = self.store.clear_embeddings(
+            provider=provider,
+            asset_ids=[asset.id for asset in cached_assets],
+        )
+        for asset in assets:
+            self._asset_embedding(asset)
+        return {
+            "provider": provider,
+            "cleared": cleared,
+            "rebuilt": len(assets),
+            "include_history": include_history,
+        }
 
     def feedback(self, feedback: Feedback) -> Feedback:
         return self.store.save_feedback(feedback)
@@ -864,6 +965,24 @@ class PAMService:
 
     def forget(self, asset_id: str, *, actor: str = "user") -> None:
         self.store.delete_asset(asset_id, actor=actor)
+
+    def _embedding_cache_key(self) -> str:
+        assert self.embedding_provider is not None
+        return f"{self.embedding_provider.name}:{self.embedding_provider.dimensions}"
+
+    def _asset_embedding(self, asset: Asset) -> tuple[float, ...]:
+        assert self.embedding_provider is not None
+        text = f"{asset.name}\n{asset.description}\n{asset.content}"
+        content_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        provider = self._embedding_cache_key()
+        if isinstance(self.store, EmbeddingCacheStore):
+            cached = self.store.get_embedding(asset.id, provider, content_sha256)
+            if cached is not None:
+                return cached
+        vector = tuple(float(item) for item in self.embedding_provider.embed(text))
+        if isinstance(self.store, EmbeddingCacheStore):
+            self.store.save_embedding(asset.id, provider, content_sha256, vector)
+        return vector
 
     def retention(self, *, apply: bool = False, actor: str = "human-cli") -> dict[str, Any]:
         if not isinstance(self.store, DataGovernanceStore):

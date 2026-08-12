@@ -25,6 +25,17 @@ pam migrate
 
 Schema 变更前使用 SQLite Backup API 创建一致性副本到 `.pam/backups/`。升级前停止其他 PAM 写入进程；升级后运行 `doctor`。数据库不支持原地降级，恢复旧版本必须使用升级前备份。
 
+```powershell
+pam backup create --label checkpoint
+pam backup list
+pam backup verify .\.pam\backups\BACKUP.db
+pam restore .\.pam\backups\BACKUP.db --yes
+```
+
+`verify` 检查 SQLite 完整性、受支持的 Schema 和 SHA-256。`restore` 只接受 `.pam/backups/` 中的有效数据库，覆盖前创建 `pre-restore` 保护备份，恢复后运行完整 PAM 一致性检查并写审计。
+
+混合检索的 Embedding 也位于 `pam.db`。内容修改会按哈希自动重算；切换 Provider、维度或需要主动刷新时运行 `pam embedding-rebuild`，可附带 Scope 参数缩小范围。
+
 ## AgentPack 迁移与签名
 
 ```powershell
@@ -52,7 +63,7 @@ pam gc --yes
 
 1. 停止 PAM/MCP 进程。
 2. 复制当前 `.pam/` 到隔离目录。
-3. 用已验证备份替换 `pam.db`，同时移除同名 `-wal`/`-shm` 前先确认进程已停止。
+3. 运行 `pam backup verify BACKUP.db`，再运行 `pam restore BACKUP.db --yes`。
 4. 运行 `pam doctor`；必要时 `pam doctor --repair`。
 5. 使用最小 Scope 召回确认数据，而不是立即开放所有客户端。
 

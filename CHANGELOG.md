@@ -2,6 +2,21 @@
 
 本项目遵循 Semantic Versioning。AgentPack 格式版本单独记录在[数据协议](docs/PROTOCOL.md)中。
 
+## 1.1.0 - 2026-08-12
+
+### Added
+
+- 可执行 Replay Suite 1.0：使用 JSON 参数数组定义多用例本地回放，支持退出码、标准输出/错误断言、超时、结果明细和套件 SHA-256。
+- SQLite Schema v3 持久化 Embedding 缓存，按 Provider、维度和资产内容哈希自动命中或失效，并支持全量或 Scope 重建。
+- 完整本地数据库备份管理：创建、列出、校验和恢复；恢复前自动生成保护备份并执行 PAM 完整性检查。
+- `pam config show|get|set`、`pam replay-template`、`pam embedding-rebuild` 及新的备份恢复 CLI。
+
+### Changed
+
+- Python 包版本提升到 1.1.0；Canonical Schema 仍为 1.0，AgentPack 仍为 1.1。
+- Skill 回放可直接执行仓库内 Replay Suite；原有手工 `passed/total` 记录方式继续兼容。
+- 混合检索复用本地 Embedding，内容修改、资产删除、Scope 删除和保留清理会正确更新缓存。
+
 ## 1.0.0 - 2026-08-12
 
 ### Added

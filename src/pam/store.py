@@ -29,7 +29,7 @@ from pam.models import (
 )
 from pam.store_protocol import StoreCapabilities
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class SQLiteStore:
@@ -41,6 +41,7 @@ class SQLiteStore:
         fts_repair=True,
         retention=True,
         scope_deletion=True,
+        embedding_cache=True,
     )
 
     def __init__(self, path: str | Path) -> None:
@@ -129,6 +130,7 @@ class SQLiteStore:
             if row is None:
                 connection.execute("INSERT INTO schema_meta(version) VALUES (?)", (SCHEMA_VERSION,))
                 self._apply_schema_v2(connection)
+                self._apply_schema_v3(connection)
             elif row[0] > SCHEMA_VERSION:
                 raise RuntimeError(
                     f"database schema {row[0]} is newer than supported {SCHEMA_VERSION}"
@@ -157,6 +159,80 @@ class SQLiteStore:
             source.close()
         return destination
 
+    def list_backups(self) -> list[dict[str, Any]]:
+        backup_dir = self.path.parent / "backups"
+        if not backup_dir.exists():
+            return []
+        results: list[dict[str, Any]] = []
+        for path in sorted(backup_dir.glob("*.db"), reverse=True):
+            report = self.verify_backup(path)
+            results.append(report)
+        return results
+
+    def verify_backup(self, path: str | Path) -> dict[str, Any]:
+        source = Path(path).expanduser().resolve()
+        backup_dir = (self.path.parent / "backups").resolve()
+        try:
+            source.relative_to(backup_dir)
+        except ValueError as error:
+            raise ValueError("backup must be inside PAM's backups directory") from error
+        if not source.is_file():
+            raise FileNotFoundError(f"backup not found: {source}")
+        connection = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
+        try:
+            integrity = str(connection.execute("PRAGMA integrity_check").fetchone()[0])
+            row = connection.execute("SELECT version FROM schema_meta LIMIT 1").fetchone()
+            schema_version = int(row[0]) if row else 0
+        except sqlite3.DatabaseError as error:
+            integrity = f"database error: {error}"
+            schema_version = 0
+        finally:
+            connection.close()
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        return {
+            "path": str(source),
+            "name": source.name,
+            "bytes": source.stat().st_size,
+            "sha256": digest,
+            "schema_version": schema_version,
+            "integrity_check": integrity,
+            "valid": integrity == "ok" and 0 < schema_version <= SCHEMA_VERSION,
+            "modified_at": datetime.fromtimestamp(source.stat().st_mtime, UTC).isoformat(),
+        }
+
+    def restore_backup(self, path: str | Path, *, actor: str) -> dict[str, Any]:
+        report = self.verify_backup(path)
+        if not report["valid"]:
+            raise ValueError(f"backup validation failed: {report['integrity_check']}")
+        protection = self.backup(label="pre-restore") if self.path.exists() else None
+        source = sqlite3.connect(str(Path(str(report["path"]))))
+        target = sqlite3.connect(str(self.path))
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+            source.close()
+        self.initialize()
+        restored_integrity = self.integrity_report()
+        if not restored_integrity["ok"]:
+            raise RuntimeError("restored database failed PAM integrity checks")
+        self.record_audit(
+            "restore",
+            actor=actor,
+            details={
+                "source": report["name"],
+                "source_sha256": report["sha256"],
+                "pre_restore_backup": str(protection) if protection else None,
+            },
+        )
+        return {
+            "restored": str(report["path"]),
+            "source_sha256": report["sha256"],
+            "pre_restore_backup": str(protection) if protection else None,
+            "schema_version": self.schema_version(),
+            "integrity": restored_integrity,
+        }
+
     def migrate(self) -> dict[str, Any]:
         current = self.schema_version()
         if current == 0:
@@ -174,6 +250,9 @@ class SQLiteStore:
             if current < 2:
                 self._apply_schema_v2(connection)
                 current = 2
+            if current < 3:
+                self._apply_schema_v3(connection)
+                current = 3
             connection.execute("UPDATE schema_meta SET version = ?", (current,))
         self.rebuild_fts()
         return {
@@ -201,6 +280,24 @@ class SQLiteStore:
                 ON feedback(scope_key, created_at);
             CREATE INDEX IF NOT EXISTS idx_audit_action_created
                 ON audit_log(action, created_at);
+            """
+        )
+
+    @staticmethod
+    def _apply_schema_v3(connection: sqlite3.Connection) -> None:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS embeddings (
+                asset_id TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                content_sha256 TEXT NOT NULL,
+                dimensions INTEGER NOT NULL,
+                vector_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(asset_id, provider)
+            );
+            CREATE INDEX IF NOT EXISTS idx_embeddings_provider
+                ON embeddings(provider);
             """
         )
 
@@ -611,7 +708,7 @@ class SQLiteStore:
             clauses.append(scope_clause)
             parameters.extend(scope_params)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        parameters.append(max(1, min(limit, 1000)))
+        parameters.append(max(1, min(limit, 10000)))
         with self.connect() as connection:
             rows = connection.execute(
                 f"SELECT * FROM assets{where} ORDER BY updated_at DESC LIMIT ?", parameters
@@ -1017,6 +1114,9 @@ class SQLiteStore:
                 connection.execute(
                     f"DELETE FROM assets_fts WHERE asset_id IN ({placeholders})", asset_ids
                 )
+                connection.execute(
+                    f"DELETE FROM embeddings WHERE asset_id IN ({placeholders})", asset_ids
+                )
                 connection.execute(f"DELETE FROM assets WHERE id IN ({placeholders})", asset_ids)
                 for evidence_id in deletable_evidence:
                     connection.execute("DELETE FROM evidence WHERE id = ?", (evidence_id,))
@@ -1153,6 +1253,9 @@ class SQLiteStore:
                         f"DELETE FROM assets_fts WHERE asset_id IN ({placeholders})", asset_ids
                     )
                     connection.execute(
+                        f"DELETE FROM embeddings WHERE asset_id IN ({placeholders})", asset_ids
+                    )
+                    connection.execute(
                         f"DELETE FROM assets WHERE id IN ({placeholders})", asset_ids
                     )
                 if evidence_ids:
@@ -1201,6 +1304,9 @@ class SQLiteStore:
             evidence_count = int(connection.execute("SELECT COUNT(*) FROM evidence").fetchone()[0])
             feedback_count = int(connection.execute("SELECT COUNT(*) FROM feedback").fetchone()[0])
             audit_count = int(connection.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0])
+            embedding_count = int(
+                connection.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0]
+            )
         return {
             "database": str(self.path),
             "database_bytes": self.path.stat().st_size if self.path.exists() else 0,
@@ -1211,7 +1317,74 @@ class SQLiteStore:
             "evidence_count": evidence_count,
             "feedback_count": feedback_count,
             "audit_count": audit_count,
+            "embedding_count": embedding_count,
         }
+
+    def get_embedding(
+        self, asset_id: str, provider: str, content_sha256: str
+    ) -> tuple[float, ...] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT vector_json, dimensions FROM embeddings
+                   WHERE asset_id = ? AND provider = ? AND content_sha256 = ?""",
+                (asset_id, provider, content_sha256),
+            ).fetchone()
+        if row is None:
+            return None
+        value = json.loads(row["vector_json"])
+        if not isinstance(value, list) or len(value) != int(row["dimensions"]):
+            return None
+        return tuple(float(item) for item in value)
+
+    def save_embedding(
+        self,
+        asset_id: str,
+        provider: str,
+        content_sha256: str,
+        vector: Sequence[float],
+    ) -> None:
+        values = tuple(float(item) for item in vector)
+        with self.connect() as connection:
+            connection.execute(
+                """INSERT INTO embeddings
+                   (asset_id, provider, content_sha256, dimensions, vector_json, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(asset_id, provider) DO UPDATE SET
+                     content_sha256=excluded.content_sha256,
+                     dimensions=excluded.dimensions,
+                     vector_json=excluded.vector_json,
+                     updated_at=excluded.updated_at""",
+                (
+                    asset_id,
+                    provider,
+                    content_sha256,
+                    len(values),
+                    json.dumps(values),
+                    utc_now(),
+                ),
+            )
+
+    def clear_embeddings(
+        self,
+        *,
+        provider: str | None = None,
+        asset_ids: Sequence[str] | None = None,
+    ) -> int:
+        if asset_ids is not None and not asset_ids:
+            return 0
+        clauses: list[str] = []
+        parameters: list[str] = []
+        if provider is not None:
+            clauses.append("provider = ?")
+            parameters.append(provider)
+        if asset_ids is not None:
+            placeholders = ",".join("?" for _ in asset_ids)
+            clauses.append(f"asset_id IN ({placeholders})")
+            parameters.extend(asset_ids)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        with self.connect() as connection:
+            cursor = connection.execute(f"DELETE FROM embeddings{where}", parameters)
+        return int(cursor.rowcount)
 
     def orphan_evidence(self) -> list[str]:
         with self.connect() as connection:
@@ -1254,6 +1427,7 @@ class SQLiteStore:
         with self.connect() as connection:
             cursor = connection.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
             connection.execute("DELETE FROM assets_fts WHERE asset_id = ?", (asset_id,))
+            connection.execute("DELETE FROM embeddings WHERE asset_id = ?", (asset_id,))
             if cursor.rowcount == 0:
                 raise AssetNotFoundError(f"asset not found: {asset_id}")
             self._audit(connection, "delete", asset_id, actor, {})

@@ -4,7 +4,7 @@
 
 Portable Agent Memory（PAM）是一个 **local-first、MCP-first 的跨 Agent 认知资产层**。它把 Agent 的长期记忆、角色设定和验证过的工作流，变成可检索、可审核、可迁移、可复用的开放资产。
 
-[![Version](https://img.shields.io/badge/version-1.0.0-5B5BD6?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.1.0-5B5BD6?style=flat-square)](#)
 [![Python](https://img.shields.io/badge/Python-3.11--3.13-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-1.x%20%7C%202.x-6F42C1?style=flat-square)](docs/MCP.md)
 [![Local First](https://img.shields.io/badge/local--first-yes-16A085?style=flat-square)](#为什么选择-pam)
@@ -50,7 +50,7 @@ Agent 运行轨迹
 
 PAM 将这些问题拆成稳定资产和明确边界：
 
-| 常见做法 | PAM v1.0 |
+| 常见做法 | PAM v1.1 |
 |---|---|
 | 记忆藏在聊天记录里 | Canonical Memory + Evidence + Scope |
 | 手工复制 System Prompt | Role/Skill 可检索、可编译、可迁移 |
@@ -82,7 +82,8 @@ pam recall "代码修改要求" --project-id pam --explain
 ```powershell
 pam skill run-tests "运行测试，定位失败原因，并报告验证结果" --project-id pam
 pam review CANDIDATE_ID --html .\.pam\skill-review.html
-pam skill-replay CANDIDATE_ID --passed 9 --total 10 --suite regression
+pam replay-template .\replay.json
+pam skill-replay CANDIDATE_ID --file .\replay.json
 pam promote CANDIDATE_ID
 ```
 
@@ -132,7 +133,7 @@ flowchart LR
 4. **安全默认值**：MCP 没有 Promote、Delete、Import、Export 等 Govern 权限。
 5. **最简安装优先**：不安装数据库服务，不下载模型，不要求 API Key。
 
-## v1.0 已完成能力
+## v1.1 已完成能力
 
 ### 可迁移认知资产
 
@@ -150,7 +151,8 @@ flowchart LR
 - 五级 Scope：组织、用户、项目、Agent、会话；
 - 有效期、历史时间点、metadata 精确过滤；
 - FTS5、多词和中文 CJK 子串检索；
-- 可选 dependency-free 本地 Hashing Embedding 混合重排；
+- 可选 dependency-free 本地 Hashing Embedding 混合重排与 SQLite 持久缓存；
+- 内容哈希自动失效，以及全量/Scope 缓存重建；
 - `--explain` 展示命中字段、Scope 和分数组成。
 
 ### 安全 Skill 演化
@@ -168,7 +170,8 @@ Skill Candidate ──▶ Diff ──▶ Validator ──▶ Replay ──▶ Ri
 ```
 
 - allowlist 验证命令，使用 `shell=False`、超时和输出限制；
-- 回放成功率阈值与测试套件记录；
+- 可执行 JSON Replay Suite、逐用例断言、超时与结果明细；
+- 回放成功率阈值与兼容的手工测试套件记录；
 - 验证和回放结果绑定 Skill 内容 SHA-256；
 - 中英文 Prompt Injection 确定性风险信号；
 - 高风险或门禁失败默认阻止晋升；
@@ -265,7 +268,7 @@ for result in results:
     print(result.asset.content, result.score, result.explanation)
 ```
 
-`pam.__all__` 是 v1.0 稳定公共 API。第三方 Store、Adapter 和 Embedding Provider 均有明确扩展边界。
+`pam.__all__` 是 v1.x 稳定公共 API。第三方 Store、Adapter 和 Embedding Provider 均有明确扩展边界。
 
 ## 数据完全留在本地
 
@@ -282,11 +285,12 @@ PAM/.pam/
 - `.pam/`、数据库、私钥和 AgentPack 已被 `.gitignore` 排除；
 - 严格配置默认阻止数据路径越出 `PAM_HOME`；
 - Schema 升级前自动创建 SQLite 一致性备份；
+- `pam backup create|list|verify` 与 `pam restore --yes` 提供可验证的本地恢复闭环；
 - Scope 删除、Retention 和 GC 默认仅预览，`--yes` 才执行。
 
 ## 边界与诚实说明
 
-PAM v1.0 是完整的 local-first 开源基线，但不包含 0.6 服务化能力：
+PAM v1.1 是完整的 local-first 开源基线，但不包含服务化能力：
 
 - 没有 PostgreSQL Store 和多租户 IAM；
 - 没有网络 MCP、TLS 和限流；
@@ -319,7 +323,7 @@ PAM v1.0 是完整的 local-first 开源基线，但不包含 0.6 服务化能�
 - Python 3.11 / 3.12 / 3.13 CI；
 - MCP SDK 1.x / 2.x stdio 集成测试；
 - pytest、mypy strict、ruff、compileall；
-- SQLite v1→v2 和 AgentPack 1.0→1.1 固定兼容 Fixture；
+- SQLite v1→v3 和 AgentPack 1.0→1.1 固定兼容 Fixture；
 - Scope、权限、签名、ZIP、删除和 Skill 门禁负向安全测试；
 - Apache-2.0、Security Policy、Code of Conduct、Issue/PR 模板。
 

@@ -21,6 +21,7 @@ class StoreCapabilities:
     fts_repair: bool = False
     retention: bool = False
     scope_deletion: bool = False
+    embedding_cache: bool = False
 
 
 @runtime_checkable
@@ -112,6 +113,31 @@ class MaintenanceStore(Store, Protocol):
     def migrate(self) -> dict[str, Any]: ...
     def rebuild_fts(self) -> int: ...
     def integrity_report(self) -> dict[str, Any]: ...
+    def list_backups(self) -> list[dict[str, Any]]: ...
+    def verify_backup(self, path: str | Path) -> dict[str, Any]: ...
+    def restore_backup(self, path: str | Path, *, actor: str) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class EmbeddingCacheStore(Store, Protocol):
+    """Optional persistent embedding cache contract."""
+
+    def get_embedding(
+        self, asset_id: str, provider: str, content_sha256: str
+    ) -> tuple[float, ...] | None: ...
+    def save_embedding(
+        self,
+        asset_id: str,
+        provider: str,
+        content_sha256: str,
+        vector: Sequence[float],
+    ) -> None: ...
+    def clear_embeddings(
+        self,
+        *,
+        provider: str | None = None,
+        asset_ids: Sequence[str] | None = None,
+    ) -> int: ...
 
 
 @runtime_checkable

@@ -24,6 +24,7 @@ from pam.schema import CANONICAL_ASSET_SCHEMA, CANONICAL_SCHEMA_VERSION, validat
 from pam.service import PAMService
 from pam.store_protocol import (
     DataGovernanceStore,
+    EmbeddingCacheStore,
     MaintenanceStore,
     Store,
     StoreCapabilities,
@@ -45,6 +46,7 @@ __all__ = [
     "StoreCapabilities",
     "MaintenanceStore",
     "DataGovernanceStore",
+    "EmbeddingCacheStore",
     "Scope",
     "AssetNotFoundError",
     "ConfigValidationError",
@@ -57,4 +59,4 @@ __all__ = [
     "validate_asset_document",
 ]
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

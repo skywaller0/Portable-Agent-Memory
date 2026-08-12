@@ -4,7 +4,7 @@
 
 Portable Agent Memory (PAM) is a **local-first, MCP-first cognitive asset layer for AI agents**. It turns durable memory, roles, and validated workflows into searchable, governed, portable assets.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-5B5BD6?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.1.0-5B5BD6?style=flat-square)](#)
 [![Python](https://img.shields.io/badge/Python-3.11--3.13-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-1.x%20%7C%202.x-6F42C1?style=flat-square)](docs/en/MCP.md)
 [![Local First](https://img.shields.io/badge/local--first-yes-16A085?style=flat-square)](#why-pam)
@@ -50,7 +50,7 @@ Most agent “memory” is still trapped inside conversations, framework state, 
 
 PAM turns those problems into explicit assets and boundaries:
 
-| Common approach | PAM v1.0 |
+| Common approach | PAM v1.1 |
 |---|---|
 | Memory buried in chat history | Canonical Memory + Evidence + Scope |
 | Copy-pasted system prompts | Searchable, compilable, portable Role/Skill |
@@ -82,7 +82,8 @@ Create and govern a reusable Skill:
 ```powershell
 pam skill run-tests "Run tests, diagnose failures, and report verification" --project-id pam
 pam review CANDIDATE_ID --html .\.pam\skill-review.html
-pam skill-replay CANDIDATE_ID --passed 9 --total 10 --suite regression
+pam replay-template .\replay.json
+pam skill-replay CANDIDATE_ID --file .\replay.json
 pam promote CANDIDATE_ID
 ```
 
@@ -132,7 +133,7 @@ Five design principles keep PAM useful and predictable:
 4. **Secure defaults** — MCP has no Promote, Delete, Import, Export, or other Govern authority.
 5. **Minimal install first** — no database server, model download, or API key required.
 
-## What v1.0 includes
+## What v1.1 includes
 
 ### Portable cognitive assets
 
@@ -150,7 +151,8 @@ Five design principles keep PAM useful and predictable:
 - five Scope dimensions: organization, user, project, agent, session;
 - validity windows, point-in-time history, exact metadata filters;
 - FTS5, multi-term, and CJK substring retrieval;
-- optional dependency-free local hashing-embedding hybrid reranking;
+- optional dependency-free local hashing-embedding hybrid reranking with a persistent SQLite cache;
+- content-hash invalidation plus full or Scope-targeted cache rebuilds;
 - `--explain` output for matched fields, Scope visibility, and score components.
 
 ### Safe Skill evolution
@@ -168,7 +170,8 @@ Skill Candidate ──▶ Diff ──▶ Validator ──▶ Replay ──▶ Ri
 ```
 
 - allowlisted validators with `shell=False`, timeout, and output limits;
-- replay success thresholds and named suites;
+- executable JSON Replay Suites with per-case assertions, timeouts, and detailed results;
+- replay success thresholds and backward-compatible manual suite records;
 - validation and replay results bound to the exact Skill SHA-256;
 - deterministic English/Chinese prompt-injection review signals;
 - high-risk or failed-gate promotion blocked by default;
@@ -265,7 +268,7 @@ for result in results:
     print(result.asset.content, result.score, result.explanation)
 ```
 
-Names in `pam.__all__` form the stable v1.0 public API. Stores, adapters, and embedding providers have explicit extension contracts.
+Names in `pam.__all__` form the stable v1.x public API. Stores, adapters, and embedding providers have explicit extension contracts.
 
 ## Keep everything local
 
@@ -282,11 +285,12 @@ PAM/.pam/
 - `.pam/`, databases, private keys, and AgentPacks are ignored by Git;
 - strict configuration prevents data paths from escaping `PAM_HOME` by default;
 - schema upgrades create consistent SQLite backups first;
+- `pam backup create|list|verify` and `pam restore --yes` provide a verified local recovery loop;
 - Scope deletion, retention, and GC preview before `--yes` applies changes.
 
 ## Honest boundaries
 
-PAM v1.0 is a complete local-first open-source baseline. It intentionally does not include the 0.6 service tier:
+PAM v1.1 is a complete local-first open-source baseline. It intentionally does not include the service tier:
 
 - no PostgreSQL Store or multi-tenant IAM;
 - no network MCP, TLS, or rate limiting;
@@ -319,7 +323,7 @@ Do not expose the local stdio server directly to a network, and do not store cre
 - Python 3.11 / 3.12 / 3.13 CI;
 - MCP SDK 1.x / 2.x stdio integration tests;
 - pytest, strict mypy, ruff, and compileall;
-- static SQLite v1→v2 and AgentPack 1.0→1.1 compatibility fixtures;
+- static SQLite v1→v3 and AgentPack 1.0→1.1 compatibility fixtures;
 - negative security tests for Scope, authority, signatures, ZIPs, deletion, and Skill gates;
 - Apache-2.0, Security Policy, Code of Conduct, and Issue/PR templates.
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
@@ -9,6 +10,7 @@ from io import StringIO
 from pathlib import Path
 
 from pam.cli import main
+from pam.store import SCHEMA_VERSION
 
 
 class CLITests(unittest.TestCase):
@@ -175,8 +177,76 @@ class CLITests(unittest.TestCase):
         self.assertEqual(code, 0)
         assert isinstance(result, dict)
         self.assertEqual(result["from"], 1)
-        self.assertEqual(result["to"], 2)
+        self.assertEqual(result["to"], SCHEMA_VERSION)
         self.assertTrue(Path(result["backup"]).is_file())
+
+    def test_local_config_backup_and_embedding_commands(self) -> None:
+        code, updated = self.invoke("config", "set", "retrieval_mode", "hybrid")
+        self.assertEqual(code, 0)
+        self.assertEqual(updated, {"updated": "retrieval_mode", "value": "hybrid"})
+        code, value = self.invoke("config", "get", "retrieval_mode")
+        self.assertEqual(code, 0)
+        self.assertEqual(value, {"retrieval_mode": "hybrid"})
+        code, home = self.invoke("config", "get", "home")
+        self.assertEqual(code, 0)
+        self.assertEqual(home, {"home": str(self.home.resolve())})
+        code, shown = self.invoke("config", "show")
+        self.assertEqual(code, 0)
+        assert isinstance(shown, dict)
+        self.assertEqual(shown["retrieval_mode"], "hybrid")
+
+        self.invoke("remember", "Cache this local fact")
+        code, rebuilt = self.invoke("embedding-rebuild")
+        self.assertEqual(code, 0)
+        assert isinstance(rebuilt, dict)
+        self.assertEqual(rebuilt["rebuilt"], 1)
+        code, backup = self.invoke("backup", "create", "--label", "cli")
+        self.assertEqual(code, 0)
+        assert isinstance(backup, dict)
+        self.assertTrue(backup["valid"])
+        code, backups = self.invoke("backup", "list")
+        self.assertEqual(code, 0)
+        assert isinstance(backups, list)
+        self.assertEqual(backups[0]["sha256"], backup["sha256"])
+
+        _, later = self.invoke("remember", "Created after CLI backup")
+        assert isinstance(later, dict)
+        code, _ = self.invoke("restore", str(backup["path"]))
+        self.assertEqual(code, 2)
+        code, restored = self.invoke("restore", str(backup["path"]), "--yes")
+        self.assertEqual(code, 0)
+        assert isinstance(restored, dict)
+        self.assertTrue(restored["integrity"]["ok"])
+        code, _ = self.invoke("show", str(later["id"]))
+        self.assertEqual(code, 1)
+
+    def test_replay_template_and_executable_replay_cli(self) -> None:
+        _, skill = self.invoke("skill", "cli-replay", "Run checked command")
+        assert isinstance(skill, dict)
+        suite = Path(self.temporary.name) / "suite.json"
+        code, created = self.invoke("replay-template", str(suite))
+        self.assertEqual(code, 0)
+        self.assertEqual(created, {"created": str(suite.resolve())})
+        value = json.loads(suite.read_text(encoding="utf-8"))
+        value["cases"] = [
+            {
+                "name": "pass",
+                "command": [sys.executable, "-c", "print('ok')"],
+                "stdout_contains": ["ok"],
+            }
+        ]
+        suite.write_text(json.dumps(value), encoding="utf-8")
+        code, replayed = self.invoke("skill-replay", str(skill["id"]), "--file", str(suite))
+        self.assertEqual(code, 0)
+        assert isinstance(replayed, dict)
+        self.assertTrue(replayed["metadata"]["skill_replay"]["accepted"])
+
+    def test_backup_initializes_a_fresh_home(self) -> None:
+        code, backup = self.invoke("backup", "create", "--label", "fresh")
+        self.assertEqual(code, 0)
+        assert isinstance(backup, dict)
+        self.assertTrue(backup["valid"])
+        self.assertEqual(backup["schema_version"], SCHEMA_VERSION)
 
     def test_skill_cli_lifecycle_and_recall_explain(self) -> None:
         _, candidate = self.invoke("skill", "review", "1. Read\n2. Test")

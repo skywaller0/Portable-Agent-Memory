@@ -29,9 +29,10 @@ Codex / Claude Code / Cursor / Agent Runtime
 
 - `models.py`：Canonical Asset、Evidence、Feedback、Scope、SearchResult。
 - `service.py`：生命周期、不变量、Skill 验证/回放/风险、混合检索协调。
-- `store_protocol.py`：核心 Store、可选维护和数据治理契约。
-- `store.py`：SQLite Schema v2、事务、FTS5、迁移、审计、删除和保留。
+- `store_protocol.py`：核心 Store、可选维护、Embedding 缓存和数据治理契约。
+- `store.py`：SQLite Schema v3、事务、FTS5、Embedding 缓存、迁移、备份恢复、审计、删除和保留。
 - `embedding.py`：可选 dependency-free Hashing Provider 与余弦相似度。
+- `replay.py`：严格 Replay Suite 解析与本地逐用例执行。
 - `risk.py`：确定性 Prompt Injection 审核信号；不是通用检测器。
 - `adapters/`：LangGraph、OpenAI Agents、CrewAI、JSON/JSONL 双向边界。
 - `mcp_api.py` / `mcp_server.py`：无传输业务处理与 MCP stdio 注册。
@@ -45,7 +46,7 @@ Role/Skill 默认 Candidate。只有可信 CLI 可以 promote/reject/archive；M
 
 ## 检索
 
-关键词模式使用 FTS5、CJK/标点子串回退、metadata、Scope、有效期、置信度和时效排序。混合模式增加所有可见候选，使用本地 HashingEmbeddingProvider 计算字符/词特征余弦，再按配置融合关键词与 embedding 分数。它提供模糊相似性，不宣称模型语义理解。
+关键词模式使用 FTS5、CJK/标点子串回退、metadata、Scope、有效期、置信度和时效排序。混合模式增加所有可见候选，使用本地 HashingEmbeddingProvider 计算字符/词特征余弦，再按配置融合关键词与 embedding 分数。向量以 Provider、维度和内容哈希缓存在 SQLite，内容改变后自动重算。它提供模糊相似性，不宣称模型语义理解。
 
 ## 信任边界
 

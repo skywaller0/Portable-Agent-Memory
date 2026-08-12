@@ -29,13 +29,25 @@ pam history <new_asset_id>
 ```powershell
 pam skill test-workflow "运行测试并解释失败" --project-id pam
 pam review <candidate_id> --html .\.pam\review.html
-pam skill-replay <candidate_id> --passed 9 --total 10 --suite local-regression
+pam replay-template .\replay.json
+# 按项目实际命令编辑 replay.json 后执行
+pam skill-replay <candidate_id> --file .\replay.json
 pam promote <candidate_id>
 ```
 
 若配置要求验证，先运行 `pam skill-validate <id> --validator pytest`。风险高或门禁失败不能晋升；覆盖必须使用 `--validation-override --reason "..."`。
 
-## 4. MCP
+## 4. 本地混合检索
+
+```powershell
+pam config set retrieval_mode hybrid
+pam embedding-rebuild --project-id pam
+pam recall "测试流程" --project-id pam --explain
+```
+
+Embedding 缓存在 `.pam/pam.db`，无需向量数据库或模型下载。资产内容改变后缓存自动失效。
+
+## 5. MCP
 
 ```powershell
 pam connect codex
@@ -45,12 +57,14 @@ pam connect cursor
 
 复制输出到对应客户端。Agent 只能 Read/Append，不能 Govern。
 
-## 5. 迁移
+## 6. 迁移与备份
 
 ```powershell
 pam export .\.pam\packs\project.agentpack
 pam import .\.pam\packs\project.agentpack --dry-run
 pam import .\.pam\packs\project.agentpack
+pam backup create --label before-change
+pam backup list
 ```
 
 签名发布和旧 Pack 迁移见[运维手册](OPERATIONS.md)。

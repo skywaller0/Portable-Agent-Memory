@@ -2,7 +2,7 @@
 
 [English](en/ROADMAP.md)
 
-## v1.0 local-first（已完成）
+## v1.1 local-first（已完成）
 
 - [x] SQLite + FTS5、Store Protocol 和契约测试
 - [x] Canonical Asset Schema 1.0 与稳定公共 Python API
@@ -12,11 +12,15 @@
 - [x] Codex、Claude Code、Cursor 配置输出与 MCP stdio 验收
 - [x] 10 个 MCP Tool 和 `pam_context` MCP Prompt
 - [x] Skill Diff、验证、回放阈值、风险评分、审核页、历史和回滚
+- [x] 可执行 Replay Suite、逐用例断言、超时和内容哈希门禁
+- [x] SQLite Embedding 缓存、自动失效和按 Scope 重建
+- [x] 数据库备份列表、完整性校验、恢复和恢复前保护备份
+- [x] 本地配置 show/get/set CLI
 - [x] AgentPack 1.1、1.0 兼容/迁移、Ed25519 发布者签名
 - [x] 严格配置、Schema 迁移、备份、修复、Scope 删除、保留、审计
 - [x] Python 3.11–3.13 与 MCP 1.x/2.x CI、发布流程、完整中英文文档
 
-v1.0 完成标准：无模型 API、无外部数据库也可完成 Memory→Feedback→Skill Candidate→审核/回放→批准→MCP/Adapter 调用→AgentPack 迁移闭环。
+v1.1 完成标准：无模型 API、无外部数据库也可完成 Memory→Feedback→Skill Candidate→可执行回放→批准→MCP/Adapter 调用→AgentPack 迁移，并可通过本地备份恢复数据库。
 
 ## v1.x 维护方向
 
@@ -25,9 +29,9 @@ v1.0 完成标准：无模型 API、无外部数据库也可完成 Memory→Feed
 - Canonical Schema / AgentPack 向前兼容迁移
 - 性能、可观察性和开发者体验改进
 
-这些改进不得绕过 v1.0 Scope、审批、签名信任和安全默认值。
+这些改进不得绕过 v1.x Scope、审批、签名信任和安全默认值。
 
-## 0.6 服务化（不属于 v1.0）
+## 可选服务化层（不属于 local-first 核心）
 
 - PostgreSQL Store
 - 多租户身份认证与授权

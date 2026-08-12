@@ -8,4 +8,4 @@ Memory duplicates merge in an exact Scope/subtype slot. Conflicting stable fact 
 
 AgentPack 1.1 contains `manifest.json`, `checksums.json`, optional `signature.json`, plural asset JSONL directories, Evidence JSON, and compiled skills. SHA-256 protects payload integrity. Optional Ed25519 signatures bind checksums to a publisher claim; trust requires a separately configured public key. PAM writes 1.1, reads 1.0/1.1, and migrates 1.0 with `pam pack-migrate`.
 
-Package, Canonical Schema, SQLite Schema, and AgentPack versions are independent. PAM 1.0.0 uses Canonical 1.0, SQLite 2, and AgentPack 1.1.
+Package, Canonical Schema, SQLite Schema, and AgentPack versions are independent. PAM 1.1.0 uses Canonical 1.0, SQLite 3, and AgentPack 1.1. SQLite v3 adds a rebuildable embedding cache without changing Canonical Assets.

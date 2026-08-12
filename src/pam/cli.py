@@ -6,6 +6,7 @@ import argparse
 import importlib.util
 import json
 import sys
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from pam.models import (
     Scope,
     Sensitivity,
 )
+from pam.replay import replay_suite_template
 from pam.review import write_review_html
 from pam.service import PAMService
 from pam.store_protocol import DataGovernanceStore, MaintenanceStore, Store
@@ -77,9 +79,23 @@ def build_parser() -> argparse.ArgumentParser:
     config_sub = config_parser.add_subparsers(dest="config_command", required=True)
     config_sub.add_parser("validate", help="Validate config.json without writing")
     config_sub.add_parser("template", help="Print a secure configuration template")
+    config_sub.add_parser("show", help="Print the active configuration")
+    config_get = config_sub.add_parser("get", help="Read one configuration value")
+    config_get.add_argument("key")
+    config_set = config_sub.add_parser("set", help="Set one JSON configuration value")
+    config_set.add_argument("key")
+    config_set.add_argument("value", help="JSON value, or a plain string")
     doctor = sub.add_parser("doctor", help="Check or repair the local PAM installation")
     doctor.add_argument("--repair", action="store_true", help="Rebuild the FTS index safely")
     sub.add_parser("migrate", help="Backup and migrate the local SQLite schema")
+    backup = sub.add_parser("backup", help="Create, list, or verify local SQLite backups")
+    backup.add_argument("action", nargs="?", choices=["create", "list", "verify"], default="create")
+    backup.add_argument("path", nargs="?", type=Path)
+    backup.add_argument("--label", default="manual")
+    restore = sub.add_parser("restore", help="Restore a verified local SQLite backup")
+    restore.add_argument("path", type=Path)
+    restore.add_argument("--yes", action="store_true", help="Confirm database replacement")
+    restore.add_argument("--actor", default="human-cli")
 
     remember = sub.add_parser("remember", help="Store an active memory")
     remember.add_argument("content")
@@ -149,13 +165,19 @@ def build_parser() -> argparse.ArgumentParser:
     skill_validate.add_argument("--validator", required=True)
     skill_validate.add_argument("--actor", default="human-cli")
 
-    skill_replay = sub.add_parser("skill-replay", help="Record a replay suite result")
+    skill_replay = sub.add_parser("skill-replay", help="Execute or record Skill replay results")
     skill_replay.add_argument("asset_id")
-    skill_replay.add_argument("--passed", required=True, type=int)
-    skill_replay.add_argument("--total", required=True, type=int)
-    skill_replay.add_argument("--suite", required=True)
+    skill_replay.add_argument("--passed", type=int)
+    skill_replay.add_argument("--total", type=int)
+    skill_replay.add_argument("--suite")
+    skill_replay.add_argument("--file", type=Path, help="Execute a Replay Suite JSON file")
     skill_replay.add_argument("--notes", default="")
     skill_replay.add_argument("--actor", default="human-cli")
+
+    replay_template_parser = sub.add_parser(
+        "replay-template", help="Write a Replay Suite JSON template"
+    )
+    replay_template_parser.add_argument("path", type=Path)
 
     review = sub.add_parser("review", help="Review one Skill candidate")
     review.add_argument("asset_id")
@@ -258,6 +280,11 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--limit", type=int, default=100)
 
     sub.add_parser("stats", help="Show local database statistics")
+    embedding_rebuild = sub.add_parser(
+        "embedding-rebuild", help="Rebuild the persistent local embedding cache"
+    )
+    embedding_rebuild.add_argument("--include-history", action="store_true")
+    add_scope_arguments(embedding_rebuild)
 
     gc = sub.add_parser("gc", help="Preview or delete orphan Evidence")
     gc.add_argument("--yes", action="store_true", help="Delete listed orphan Evidence")
@@ -296,13 +323,46 @@ def run(args: argparse.Namespace) -> int:
         if args.config_command == "validate":
             config.validate()
             print_json({"valid": True, "path": str(config.home / "config.json")})
-        else:
+        elif args.config_command == "template":
             print_json(config.secure_template())
+        elif args.config_command == "show":
+            print_json(_config_dict(config))
+        elif args.config_command == "get":
+            print_json({args.key: _config_value(config, args.key)})
+        else:
+            value = _parse_config_value(args.value)
+            updated = _set_config_value(config, args.key, value)
+            updated.save()
+            print_json({"updated": args.key, "value": _config_value(updated, args.key)})
         return 0
     service = PAMService(config)
     if args.command == "migrate":
         config.initialize()
         print_json(_maintenance_store(service.store).migrate())
+        return 0
+    if args.command == "backup":
+        service.initialize()
+        store = _maintenance_store(service.store)
+        if args.action == "create":
+            path = store.backup(label=args.label)
+            print_json(store.verify_backup(path))
+        elif args.action == "list":
+            print_json(store.list_backups())
+        else:
+            if args.path is None:
+                raise ValueError("backup verify requires PATH")
+            print_json(store.verify_backup(args.path))
+        return 0
+    if args.command == "restore":
+        config.initialize()
+        if not args.yes:
+            print("Refusing database restore without --yes", file=sys.stderr)
+            return 2
+        print_json(
+            _maintenance_store(service.store).restore_backup(
+                args.path, actor=args.actor
+            )
+        )
         return 0
     service.initialize()
 
@@ -427,16 +487,44 @@ def run(args: argparse.Namespace) -> int:
         )
         return 0
     if args.command == "skill-replay":
-        print_json(
-            service.record_skill_replay(
+        if args.file is not None:
+            if args.passed is not None or args.total is not None:
+                raise ValueError("--file cannot be combined with --passed or --total")
+            asset = service.execute_skill_replay(
+                args.asset_id, args.file, actor=args.actor
+            )
+        else:
+            if args.passed is None or args.total is None or not args.suite:
+                raise ValueError(
+                    "skill-replay requires --file, or --passed/--total/--suite"
+                )
+            asset = service.record_skill_replay(
                 args.asset_id,
                 passed=args.passed,
                 total=args.total,
                 suite=args.suite,
                 notes=args.notes,
                 actor=args.actor,
-            ).to_dict()
+            )
+        print_json(asset.to_dict())
+        return 0
+    if args.command == "replay-template":
+        path = args.path.resolve()
+        try:
+            path.relative_to(config.project_path.resolve())
+        except ValueError as error:
+            raise ValueError("replay template path must stay inside project_path") from error
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                replay_suite_template(str(Path(sys.executable).resolve())),
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
         )
+        print_json({"created": str(path)})
         return 0
     if args.command == "review":
         result = service.review_skill(args.asset_id)
@@ -578,6 +666,13 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "stats":
         print_json(service.store.stats())
         return 0
+    if args.command == "embedding-rebuild":
+        print_json(
+            service.rebuild_embeddings(
+                scope=scope_from_args(args), include_history=args.include_history
+            )
+        )
+        return 0
     if args.command == "gc":
         orphaned = service.store.orphan_evidence()
         deleted = service.store.delete_orphan_evidence(actor="human-cli") if args.yes else []
@@ -648,6 +743,48 @@ def _mcp_installed() -> bool:
         except (ImportError, ModuleNotFoundError, AttributeError):
             continue
     return False
+
+
+def _config_dict(config: PAMConfig) -> dict[str, Any]:
+    value = asdict(config)
+    return {
+        key: str(item) if isinstance(item, Path) else item
+        for key, item in value.items()
+    }
+
+
+def _config_value(config: PAMConfig, key: str) -> Any:
+    known = {item.name for item in fields(PAMConfig)}
+    if key not in known:
+        raise ValueError(f"unknown config key: {key}")
+    value = getattr(config, key)
+    return str(value) if isinstance(value, Path) else value
+
+
+def _parse_config_value(raw: str) -> Any:
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return raw
+
+
+def _set_config_value(config: PAMConfig, key: str, value: Any) -> PAMConfig:
+    known = {item.name for item in fields(PAMConfig)}
+    if key not in known or key == "home":
+        raise ValueError(f"unknown or read-only config key: {key}")
+    current = getattr(config, key)
+    if isinstance(current, Path):
+        if not isinstance(value, str):
+            raise ValueError(f"{key} requires a string path")
+        candidate = Path(value).expanduser()
+        value = (
+            (config.home / candidate).resolve()
+            if not candidate.is_absolute()
+            else candidate.resolve()
+        )
+    updated = replace(config, **{key: value})
+    updated.validate()
+    return updated
 
 
 def _agentpack(config: PAMConfig, service: PAMService) -> AgentPack:

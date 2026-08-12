@@ -2,7 +2,7 @@
 
 [English](en/SECURITY.md)
 
-PAM v1.0 是成熟的 local-first 开源基线，不等于企业多租户安全认证。
+PAM v1.1 是成熟的 local-first 开源基线，不等于企业多租户安全认证。
 
 ## 安全不变量
 
@@ -30,8 +30,8 @@ SQLite 无字段级加密；`sensitivity` 只是标签。使用 OS ACL、加密�
 
 当前只有本地 stdio，无认证、TLS 或限流。不要桥接到公网。若 Agent 拥有不受限 Shell，它可以直接运行 CLI，因此应将 MCP 进程与治理账户分离。
 
-## 不在 v1.0 范围
+## 不在 local-first 核心范围
 
-PostgreSQL、多租户 IAM、网络 Transport、TLS、字段加密、密钥轮换属于 0.6 服务化，不得在没有这些控制时宣称网络生产就绪。
+PostgreSQL、多租户 IAM、网络 Transport、TLS、字段加密和密钥轮换属于未来可选服务化层；不得在没有这些控制时宣称网络生产就绪。
 
 漏洞报告流程见仓库根目录 [SECURITY.md](../SECURITY.md)。
