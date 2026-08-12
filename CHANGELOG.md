@@ -34,7 +34,7 @@
 - 严格配置校验、安全模板和 AgentPack 配额配置接线。
 - allowlist Skill 验证器、结果 Evidence、内容哈希门禁和审计化人工覆盖。
 - 精确 Scope 删除预览/确认、共享 Evidence 保护及年龄保留策略。
-- Schema v1 与 AgentPack 1.0 固定兼容夹具、Python 3.11-3.13 CI 和 PyPI Trusted Publishing 工作流。
+- Schema v1 与 AgentPack 1.0 固定兼容夹具、Python 3.11-3.13 CI 和发布构建工作流。
 - 公开 API、弃用政策和 0.5 运维文档。
 
 ### Security

@@ -1,6 +1,7 @@
-name: Publish
+name: GitHub Release Build
 
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
 
@@ -9,7 +10,6 @@ permissions:
 
 jobs:
   build:
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,36 +17,29 @@ jobs:
         with:
           python-version: "3.13"
       - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           python - <<'PY'
-          import pathlib, re, os
+          import os
+          import pathlib
+          import re
+
           text = pathlib.Path("pyproject.toml").read_text()
           version = re.search(r'^version = "([^"]+)"', text, re.M).group(1)
           tag = os.environ["GITHUB_REF_NAME"]
           if tag != f"v{version}":
               raise SystemExit(f"tag {tag} does not match package {version}")
           PY
-      - run: python -m pip install build ".[dev]"
+      - name: Install build and quality dependencies
+        run: python -m pip install build ".[dev]"
       - run: python -m pytest
       - run: python -m mypy src/pam
       - run: python -m ruff check .
       - run: python -m build
       - uses: actions/upload-artifact@v4
         with:
-          name: python-package
+          name: portable-agent-memory-${{ github.ref_name }}
           path: dist/
 
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/p/portable-agent-memory
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: python-package
-          path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
+# This workflow deliberately does not publish to PyPI.
+# Enable package publishing in a separate reviewed change when the project is ready.

@@ -9,7 +9,7 @@
 - [运维](OPERATIONS.md)：备份、迁移、保留、删除和恢复
 - [兼容矩阵](COMPATIBILITY.md)：Python、MCP、Schema、AgentPack、Adapter
 - [开发](DEVELOPMENT.md)：本地环境、扩展和质量门禁
-- [发布](RELEASE.md)：v1.0 GitHub/PyPI 发布清单
+- [发布](RELEASE.md)：v1.0 GitHub Release 构建清单
 - [弃用政策](DEPRECATION.md)：SemVer、通知周期和迁移承诺
 - [路线图](ROADMAP.md)：已完成范围和 0.6 边界
 

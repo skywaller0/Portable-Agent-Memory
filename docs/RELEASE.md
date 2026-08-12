@@ -1,4 +1,4 @@
-# 发布手册
+# GitHub 发布手册
 
 [English](en/RELEASE.md)
 
@@ -26,12 +26,14 @@ python -m pip wheel . --no-deps --no-build-isolation -w dist
 - 创建签名 Git 标签 `v1.0.0`。
 - Release Notes 使用 Changelog 的 1.0.0 内容，附 wheel SHA-256。
 - 不上传数据库、AgentPack 私有数据或签名私钥。
-- 发布工作流只在 `v*` 标签触发，并验证标签等于包版本。
+- `release.yml` 在 `v*` 标签或人工触发时运行测试并构建 wheel/sdist，产物只保存为 GitHub Actions Artifact。
 
 ## PyPI
 
-仓库使用 GitHub OIDC Trusted Publishing，不保存长期 PyPI Token。首次发布前，维护者需要在 PyPI 项目中绑定仓库、工作流 `publish.yml` 和 `pypi` Environment。发布不是本地测试的一部分。
+当前仓库**不会发布到 PyPI**。没有 PyPI Token、Trusted Publisher 或上传步骤；推送 `main` 或 `v1.0.0` 标签都只会运行检查与构建。
+
+未来如需发布 PyPI，必须通过单独 Pull Request 增加发布工作流，并先完成 TestPyPI、包名确认、发行包内容检查和维护者审批。不要直接修改现有 GitHub Release Build 来隐式增加上传行为。
 
 ## 回滚
 
-PyPI 版本不可覆盖。错误发布应撤销 GitHub Release、标记版本有问题并发布修复版本，不重用相同版本号。
+Git 标签和 Release 不应重写。错误发布应标记版本有问题并发布修复版本，不重用相同版本号。
