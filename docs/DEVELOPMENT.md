@@ -19,7 +19,8 @@ python -m pytest
 python -m mypy src/pam
 python -m ruff check .
 python -m compileall -q src tests examples
-python -m pip wheel . --no-deps --no-build-isolation -w dist
+python -m pip install build
+python -m build
 ```
 
 安全不变量（Scope、治理、签名、ZIP、删除）必须有失败路径测试。核心测试不能依赖网络、模型 API 或第三方 Agent SDK。

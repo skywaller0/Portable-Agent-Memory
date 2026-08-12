@@ -14,7 +14,8 @@ python -m pytest
 python -m mypy src/pam
 python -m ruff check .
 python -m compileall -q src tests examples
-python -m pip wheel . --no-deps --no-build-isolation -w dist
+python -m pip install build
+python -m build
 ```
 
 4. 在仓库内新虚拟环境从 wheel 隔离安装，运行 `pam init`、`doctor` 和 MCP stdio 测试。
