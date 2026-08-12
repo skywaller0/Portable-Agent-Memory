@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portable-agent-memory.dev/schema/asset-1.0.json",
+  "title": "Portable Agent Memory Canonical Asset",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id", "kind", "name", "content", "status", "scope", "confidence",
+    "sensitivity", "evidence_ids", "metadata", "version", "valid_from",
+    "created_at", "updated_at"
+  ],
+  "properties": {
+    "id": {"type": "string", "pattern": "^asset_[A-Za-z0-9_-]+$"},
+    "kind": {"enum": ["memory", "role", "skill"]},
+    "subtype": {"type": ["string", "null"]},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "content": {"type": "string", "minLength": 1},
+    "status": {"enum": ["candidate", "active", "archived", "rejected"]},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "organization_id": {"type": ["string", "null"]},
+        "user_id": {"type": ["string", "null"]},
+        "project_id": {"type": ["string", "null"]},
+        "agent_id": {"type": ["string", "null"]},
+        "session_id": {"type": ["string", "null"]}
+      }
+    },
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "sensitivity": {"enum": ["public", "normal", "sensitive", "restricted"]},
+    "evidence_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "metadata": {"type": "object"},
+    "version": {"type": "integer", "minimum": 1},
+    "valid_from": {"type": "string", "format": "date-time"},
+    "valid_until": {"type": ["string", "null"], "format": "date-time"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"}
+  }
+}
