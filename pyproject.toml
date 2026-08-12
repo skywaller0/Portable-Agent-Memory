@@ -8,7 +8,8 @@ version = "1.0.0"
 description = "A local-first, MCP-first portable memory, role, and skill asset layer for AI agents."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "PAM Contributors" }]
 keywords = ["agents", "memory", "mcp", "skills", "persona"]
 classifiers = [
@@ -39,7 +40,6 @@ pam-mcp = "pam.mcp_server:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-license-files = ["LICENSE", "NOTICE"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
