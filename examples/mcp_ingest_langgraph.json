@@ -1,0 +1,25 @@
+{
+  "framework": "langgraph",
+  "trace": {
+    "messages": [
+      {"role": "user", "content": "Fix the API timeout"},
+      {
+        "role": "assistant",
+        "content": "I will inspect the logs.",
+        "tool_calls": [
+          {"name": "read_logs", "args": {"service": "api"}}
+        ]
+      },
+      {"role": "tool", "name": "read_logs", "content": "timeout after 30s"},
+      {"role": "assistant", "content": "The timeout is fixed and tests pass."}
+    ]
+  },
+  "run_id": "run-001",
+  "task_key": "fix-api-timeout",
+  "outcome": "success",
+  "score": 0.9,
+  "scope": {
+    "user_id": "alice",
+    "project_id": "pam"
+  }
+}

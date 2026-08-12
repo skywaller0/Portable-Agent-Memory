@@ -1,0 +1,25 @@
+{
+  "id": "asset_agentpack_v1_fixture",
+  "kind": "memory",
+  "subtype": "semantic",
+  "name": "AgentPack 1.0 fixture",
+  "description": "Static compatibility fixture",
+  "content": "AgentPack 1.0 remains importable by PAM 0.5.",
+  "status": "active",
+  "scope": {
+    "organization_id": null,
+    "user_id": null,
+    "project_id": "fixture",
+    "agent_id": null,
+    "session_id": null
+  },
+  "confidence": 0.9,
+  "sensitivity": "normal",
+  "evidence_ids": [],
+  "metadata": {},
+  "version": 1,
+  "valid_from": "2026-01-01T00:00:00+00:00",
+  "valid_until": null,
+  "created_at": "2026-01-01T00:00:00+00:00",
+  "updated_at": "2026-01-01T00:00:00+00:00"
+}

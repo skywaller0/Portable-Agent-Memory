@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "pam": {
+      "command": "pam-mcp",
+      "args": [],
+      "env": {
+        "PAM_HOME": "D:\\desktop\\sky\\agent\\PAM\\.pam"
+      }
+    }
+  }
+}
