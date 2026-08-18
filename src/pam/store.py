@@ -7,6 +7,8 @@ import json
 import math
 import re
 import sqlite3
+import tempfile
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -146,16 +148,20 @@ class SQLiteStore:
         return int(row[0]) if row is not None else 0
 
     def backup(self, *, label: str = "backup") -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", label):
+            raise ValueError("backup label must contain only letters, digits, '.', '_' or '-'")
         backup_dir = self.path.parent / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         destination = backup_dir / f"{self.path.stem}-{label}-{stamp}.db"
         source = sqlite3.connect(self.path, timeout=10.0)
-        target = sqlite3.connect(destination)
         try:
-            source.backup(target)
+            target = sqlite3.connect(destination)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
         finally:
-            target.close()
             source.close()
         return destination
 
@@ -178,17 +184,36 @@ class SQLiteStore:
             raise ValueError("backup must be inside PAM's backups directory") from error
         if not source.is_file():
             raise FileNotFoundError(f"backup not found: {source}")
-        connection = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
+        connection: sqlite3.Connection | None = None
+        missing_tables: list[str] = []
         try:
+            connection = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
             integrity = str(connection.execute("PRAGMA integrity_check").fetchone()[0])
             row = connection.execute("SELECT version FROM schema_meta LIMIT 1").fetchone()
             schema_version = int(row[0]) if row else 0
+            tables = {
+                str(item[0])
+                for item in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type IN ('table', 'virtual table')"
+                ).fetchall()
+            }
+            missing_tables = sorted(
+                {"schema_meta", "assets", "assets_fts", "evidence", "feedback", "audit_log"}
+                - tables
+            )
         except sqlite3.DatabaseError as error:
             integrity = f"database error: {error}"
             schema_version = 0
         finally:
-            connection.close()
+            if connection is not None:
+                connection.close()
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        pam_integrity: dict[str, Any] = {}
+        if integrity == "ok" and 0 < schema_version <= SCHEMA_VERSION and not missing_tables:
+            try:
+                pam_integrity = self._verify_pam_backup(source)
+            except (OSError, sqlite3.DatabaseError, RuntimeError, ValueError) as error:
+                pam_integrity = {"ok": False, "error": str(error)}
         return {
             "path": str(source),
             "name": source.name,
@@ -196,35 +221,52 @@ class SQLiteStore:
             "sha256": digest,
             "schema_version": schema_version,
             "integrity_check": integrity,
-            "valid": integrity == "ok" and 0 < schema_version <= SCHEMA_VERSION,
+            "missing_tables": missing_tables,
+            "pam_integrity": pam_integrity,
+            "valid": (
+                integrity == "ok"
+                and 0 < schema_version <= SCHEMA_VERSION
+                and not missing_tables
+                and pam_integrity.get("ok") is True
+            ),
             "modified_at": datetime.fromtimestamp(source.stat().st_mtime, UTC).isoformat(),
         }
 
     def restore_backup(self, path: str | Path, *, actor: str) -> dict[str, Any]:
         report = self.verify_backup(path)
         if not report["valid"]:
-            raise ValueError(f"backup validation failed: {report['integrity_check']}")
+            raise ValueError(
+                "backup validation failed: "
+                f"{report['integrity_check']}; {report.get('pam_integrity', {})}"
+            )
         protection = self.backup(label="pre-restore") if self.path.exists() else None
-        source = sqlite3.connect(str(Path(str(report["path"]))))
-        target = sqlite3.connect(str(self.path))
         try:
-            source.backup(target)
-        finally:
-            target.close()
-            source.close()
-        self.initialize()
-        restored_integrity = self.integrity_report()
-        if not restored_integrity["ok"]:
-            raise RuntimeError("restored database failed PAM integrity checks")
-        self.record_audit(
-            "restore",
-            actor=actor,
-            details={
-                "source": report["name"],
-                "source_sha256": report["sha256"],
-                "pre_restore_backup": str(protection) if protection else None,
-            },
-        )
+            self._restore_database(Path(str(report["path"])))
+            self.initialize()
+            restored_integrity = self.integrity_report()
+            if not restored_integrity["ok"]:
+                raise RuntimeError("restored database failed PAM integrity checks")
+            self.record_audit(
+                "restore",
+                actor=actor,
+                details={
+                    "source": report["name"],
+                    "source_sha256": report["sha256"],
+                    "pre_restore_backup": str(protection) if protection else None,
+                },
+            )
+        except Exception:
+            if protection is not None:
+                try:
+                    self._restore_database(protection)
+                    self.initialize()
+                    if not self.integrity_report()["ok"]:
+                        raise RuntimeError("pre-restore protection backup is not valid")
+                except Exception as rollback_error:
+                    raise RuntimeError(
+                        "restore failed and automatic rollback also failed"
+                    ) from rollback_error
+            raise
         return {
             "restored": str(report["path"]),
             "source_sha256": report["sha256"],
@@ -232,6 +274,34 @@ class SQLiteStore:
             "schema_version": self.schema_version(),
             "integrity": restored_integrity,
         }
+
+    def _verify_pam_backup(self, source: Path) -> dict[str, Any]:
+        temporary_root = self.path.parent / ".tmp"
+        temporary_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="pam-verify-", dir=temporary_root) as temporary:
+            candidate_path = Path(temporary) / "pam.db"
+            self._copy_database(source, candidate_path)
+            candidate = SQLiteStore(candidate_path)
+            candidate.initialize()
+            report = candidate.integrity_report()
+            report["database"] = str(source)
+            return report
+
+    def _restore_database(self, source: Path) -> None:
+        self._copy_database(source, self.path)
+
+    @staticmethod
+    def _copy_database(source_path: Path, target_path: Path) -> None:
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        source = sqlite3.connect(f"file:{source_path.as_posix()}?mode=ro", uri=True)
+        try:
+            target = sqlite3.connect(str(target_path))
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
 
     def migrate(self) -> dict[str, Any]:
         current = self.schema_version()
@@ -319,16 +389,22 @@ class SQLiteStore:
             integrity = str(connection.execute("PRAGMA integrity_check").fetchone()[0])
             asset_rows = connection.execute("SELECT * FROM assets").fetchall()
             evidence_rows = connection.execute("SELECT id FROM evidence").fetchall()
-            fts_count = int(connection.execute("SELECT COUNT(*) FROM assets_fts").fetchone()[0])
-            expected_fts = int(
-                connection.execute(
-                    "SELECT COUNT(*) FROM assets WHERE status NOT IN (?, ?)",
-                    (AssetStatus.ARCHIVED.value, AssetStatus.REJECTED.value),
-                ).fetchone()[0]
-            )
+            fts_rows = connection.execute("SELECT asset_id FROM assets_fts").fetchall()
         assets = [self._row_to_asset(row) for row in asset_rows]
         assets_by_id = {asset.id: asset for asset in assets}
         asset_ids = {asset.id for asset in assets}
+        fts_ids = [str(row["asset_id"]) for row in fts_rows]
+        fts_id_set = set(fts_ids)
+        expected_fts_ids = {
+            asset.id
+            for asset in assets
+            if asset.status not in {AssetStatus.ARCHIVED, AssetStatus.REJECTED}
+        }
+        duplicate_fts_ids = sorted(
+            asset_id for asset_id, count in Counter(fts_ids).items() if count > 1
+        )
+        missing_fts_ids = sorted(expected_fts_ids - fts_id_set)
+        unexpected_fts_ids = sorted(fts_id_set - expected_fts_ids)
         used_evidence = {item for asset in assets for item in asset.evidence_ids}
         evidence_ids = {str(row["id"]) for row in evidence_rows}
         broken_history: list[str] = []
@@ -365,15 +441,20 @@ class SQLiteStore:
         return {
             "ok": (
                 integrity == "ok"
-                and fts_count == expected_fts
+                and not missing_fts_ids
+                and not unexpected_fts_ids
+                and not duplicate_fts_ids
                 and not broken_history
                 and not (used_evidence - evidence_ids)
             ),
             "schema_version": self.schema_version(),
             "integrity_check": integrity,
             "asset_count": len(assets),
-            "fts_count": fts_count,
-            "expected_fts_count": expected_fts,
+            "fts_count": len(fts_ids),
+            "expected_fts_count": len(expected_fts_ids),
+            "missing_fts_ids": missing_fts_ids,
+            "unexpected_fts_ids": unexpected_fts_ids,
+            "duplicate_fts_ids": duplicate_fts_ids,
             "broken_history": broken_history,
             "missing_evidence": sorted(used_evidence - evidence_ids),
             "orphan_evidence": sorted(evidence_ids - used_evidence),
@@ -540,6 +621,28 @@ class SQLiteStore:
             self._audit(connection, "save", asset.id, actor, {"version": asset.version})
         return asset
 
+    def save_asset_if_version(
+        self,
+        asset: Asset,
+        *,
+        expected_version: int,
+        actor: str = "system",
+    ) -> Asset:
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT version FROM assets WHERE id = ?", (asset.id,)
+            ).fetchone()
+            if row is None:
+                raise AssetNotFoundError(f"asset not found: {asset.id}")
+            if int(row["version"]) != expected_version:
+                raise InvalidTransitionError(
+                    f"asset changed concurrently; expected version {expected_version}"
+                )
+            self._write_asset(connection, asset)
+            self._audit(connection, "save", asset.id, actor, {"version": asset.version})
+        return asset
+
     def save_asset_revision(
         self,
         previous: Asset,
@@ -694,6 +797,7 @@ class SQLiteStore:
         statuses: Sequence[AssetStatus] | None = None,
         scope: Scope | None = None,
         limit: int = 100,
+        offset: int = 0,
     ) -> list[Asset]:
         clauses: list[str] = []
         parameters: list[Any] = []
@@ -708,10 +812,10 @@ class SQLiteStore:
             clauses.append(scope_clause)
             parameters.extend(scope_params)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        parameters.append(max(1, min(limit, 10000)))
+        parameters.extend((max(1, min(limit, 10000)), max(0, offset)))
         with self.connect() as connection:
             rows = connection.execute(
-                f"SELECT * FROM assets{where} ORDER BY updated_at DESC LIMIT ?", parameters
+                f"SELECT * FROM assets{where} ORDER BY updated_at DESC LIMIT ? OFFSET ?", parameters
             ).fetchall()
         return [self._row_to_asset(row) for row in rows]
 

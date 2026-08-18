@@ -507,7 +507,9 @@ class PAMService:
             updated_at=utc_now(),
             metadata={**candidate.metadata, "skill_validation": result},
         )
-        self.store.save_asset(updated, actor=actor)
+        self.store.save_asset_if_version(
+            updated, expected_version=candidate.version, actor=actor
+        )
         self.store.record_audit(
             "skill_validate",
             asset_id=updated.id,
@@ -550,7 +552,9 @@ class PAMService:
             updated_at=utc_now(),
             metadata={**candidate.metadata, "skill_replay": result},
         )
-        self.store.save_asset(updated, actor=actor)
+        self.store.save_asset_if_version(
+            updated, expected_version=candidate.version, actor=actor
+        )
         self.store.record_audit(
             "skill_replay",
             asset_id=asset_id,
@@ -618,7 +622,9 @@ class PAMService:
             updated_at=utc_now(),
             metadata={**candidate.metadata, "skill_replay": result},
         )
-        self.store.save_asset(updated, actor=actor)
+        self.store.save_asset_if_version(
+            updated, expected_version=candidate.version, actor=actor
+        )
         self.store.record_audit(
             "skill_replay_execute",
             asset_id=asset_id,
@@ -753,8 +759,8 @@ class PAMService:
         statuses = [AssetStatus.ACTIVE, AssetStatus.CANDIDATE]
         if include_history:
             statuses.extend((AssetStatus.ARCHIVED, AssetStatus.REJECTED))
-        assets = self.store.list_assets(statuses=statuses, scope=scope, limit=10000)
-        cached_assets = self.store.list_assets(scope=scope, limit=10000)
+        assets = self._list_all_assets(statuses=statuses, scope=scope)
+        cached_assets = self._list_all_assets(scope=scope)
         provider = self._embedding_cache_key()
         cleared = self.store.clear_embeddings(
             provider=provider,
@@ -860,20 +866,6 @@ class PAMService:
         if status is AssetStatus.ACTIVE and current.kind is AssetKind.SKILL:
             if validation_override and not override_reason.strip():
                 raise PermissionDeniedError("validation override requires a reason")
-            if validation_override:
-                self.store.record_audit(
-                    "skill_governance_override",
-                    asset_id=current.id,
-                    actor=actor,
-                    details={"reason": override_reason},
-                )
-                if self.config.require_skill_validation:
-                    self.store.record_audit(
-                        "skill_validation_override",
-                        asset_id=current.id,
-                        actor=actor,
-                        details={"reason": override_reason},
-                    )
             risk = current.metadata.get("prompt_injection_risk")
             if not isinstance(risk, dict):
                 risk = assess_prompt_injection(current.content)
@@ -944,7 +936,10 @@ class PAMService:
                 updated_at=now,
                 metadata={**predecessor.metadata, "superseded_by": replacement.id},
             )
-            return self.store.save_asset_revision(archived, replacement, actor=actor)
+            result = self.store.save_asset_revision(archived, replacement, actor=actor)
+            if validation_override:
+                self._record_skill_override(result.id, actor, override_reason)
+            return result
         promoted = replace(
             current,
             status=status,
@@ -961,7 +956,48 @@ class PAMService:
                 ),
             },
         )
-        return self.store.save_asset(promoted, actor=actor)
+        result = self.store.save_asset_if_version(
+            promoted, expected_version=current.version, actor=actor
+        )
+        if status is AssetStatus.ACTIVE and current.kind is AssetKind.SKILL and validation_override:
+            self._record_skill_override(result.id, actor, override_reason)
+        return result
+
+    def _list_all_assets(
+        self,
+        *,
+        statuses: list[AssetStatus] | None = None,
+        scope: Scope | None = None,
+    ) -> list[Asset]:
+        assets: list[Asset] = []
+        offset = 0
+        page_size = 1000
+        while True:
+            page = self.store.list_assets(
+                statuses=statuses,
+                scope=scope,
+                limit=page_size,
+                offset=offset,
+            )
+            assets.extend(page)
+            if len(page) < page_size:
+                return assets
+            offset += len(page)
+
+    def _record_skill_override(self, asset_id: str, actor: str, reason: str) -> None:
+        self.store.record_audit(
+            "skill_governance_override",
+            asset_id=asset_id,
+            actor=actor,
+            details={"reason": reason},
+        )
+        if self.config.require_skill_validation:
+            self.store.record_audit(
+                "skill_validation_override",
+                asset_id=asset_id,
+                actor=actor,
+                details={"reason": reason},
+            )
 
     def forget(self, asset_id: str, *, actor: str = "user") -> None:
         self.store.delete_asset(asset_id, actor=actor)

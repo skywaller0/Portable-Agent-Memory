@@ -71,4 +71,4 @@ Backups must stay in `.pam/backups/`. Verification reports SQLite integrity, sch
 
 ## Maintenance and governance
 
-Use `list`, `show`, `forget --yes`, `conflicts`, `audit`, `stats`, `gc`, `scope-delete`, `retention`, and `batch-remember`. Bulk destructive operations preview by default and require `--yes`; exact-Scope deletion rejects an empty Scope. See `pam COMMAND --help` and the [Chinese reference](../CLI.md) for complete argument syntax.
+Use `list`, `show`, `forget --yes`, `conflicts`, `audit`, `stats`, `gc`, `scope-delete`, `retention`, and `batch-remember`. Bulk destructive operations preview by default and require `--yes`; exact-Scope deletion rejects an empty Scope. Compilation maintains a `.pam-generated.json` manifest and removes only files previously managed by PAM. See `pam COMMAND --help` and the [Chinese reference](../CLI.md) for complete argument syntax.

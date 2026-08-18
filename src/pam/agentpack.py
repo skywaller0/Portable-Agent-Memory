@@ -13,7 +13,7 @@ from typing import Any
 
 from pam.compiler import AssetCompiler
 from pam.errors import AssetNotFoundError, PackValidationError
-from pam.models import Asset, AssetKind, AssetStatus, Evidence, utc_now
+from pam.models import Asset, AssetKind, AssetStatus, Evidence, Scope, utc_now
 from pam.schema import CANONICAL_SCHEMA_VERSION, validate_asset_document
 from pam.signing import sign_checksums, verify_signature
 from pam.store_protocol import Store
@@ -58,13 +58,12 @@ class AgentPack:
         selected = (
             assets
             if assets is not None
-            else self.store.list_assets(
+            else self._list_all_assets(
                 statuses=(
                     [AssetStatus.ACTIVE, AssetStatus.CANDIDATE]
                     if include_candidates
                     else [AssetStatus.ACTIVE]
-                ),
-                limit=10000,
+                )
             )
         )
         selected = (
@@ -349,7 +348,28 @@ class AgentPack:
                 json.dumps(item.to_dict(), ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
-        AssetCompiler().compile(assets, "agent-skills").write_to(root)
+        AssetCompiler().compile(assets, "agent-skills").write_to(root, manage_manifest=False)
+
+    def _list_all_assets(
+        self,
+        *,
+        statuses: list[AssetStatus],
+        scope: Scope | None = None,
+    ) -> list[Asset]:
+        assets: list[Asset] = []
+        offset = 0
+        page_size = 1000
+        while True:
+            page = self.store.list_assets(
+                statuses=statuses,
+                scope=scope,
+                limit=page_size,
+                offset=offset,
+            )
+            assets.extend(page)
+            if len(page) < page_size:
+                return assets
+            offset += len(page)
 
     @staticmethod
     def _checksums(root: Path) -> dict[str, str]:

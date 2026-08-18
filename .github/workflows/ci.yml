@@ -20,8 +20,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install package and development tools
         run: python -m pip install -e ".[dev]"
-      - name: Unit tests
-        run: python -m pytest
+      - name: Unit tests and coverage gate
+        run: python -m pytest --cov=pam --cov-report=term-missing --cov-fail-under=80
       - name: Type check
         run: python -m mypy src/pam
       - name: Lint

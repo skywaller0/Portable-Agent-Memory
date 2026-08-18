@@ -146,3 +146,5 @@ pam connect codex|claude-code|cursor|generic
 ```
 
 编译器只处理 Active Asset。`connect` 只打印配置，不修改客户端文件。
+
+编译输出目录会维护 `.pam-generated.json` 清单；重复编译时只清理此前由 PAM 管理且已不再生成的文件，不会删除清单之外的用户文件。

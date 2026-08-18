@@ -15,14 +15,42 @@ class Compilation:
     target: str
     files: dict[str, str]
 
-    def write_to(self, output: str | Path) -> list[Path]:
+    def write_to(self, output: str | Path, *, manage_manifest: bool = True) -> list[Path]:
         root = Path(output)
+        root.mkdir(parents=True, exist_ok=True)
+        manifest_path = root / ".pam-generated.json"
+        if manage_manifest and manifest_path.is_file():
+            try:
+                previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+                current_files = set(self.files)
+                for relative in previous.get("files", []):
+                    if not isinstance(relative, str) or relative in current_files:
+                        continue
+                    stale = (root / relative).resolve()
+                    try:
+                        stale.relative_to(root.resolve())
+                    except ValueError:
+                        continue
+                    if stale.is_file():
+                        stale.unlink()
+            except (OSError, TypeError, ValueError):
+                pass
         written: list[Path] = []
         for relative, content in self.files.items():
             path = root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
             written.append(path)
+        if manage_manifest:
+            manifest_path.write_text(
+                json.dumps(
+                    {"version": 1, "target": self.target, "files": sorted(self.files)},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
         return written
 
 
@@ -43,10 +71,17 @@ class AssetCompiler:
 
     def _agent_skills(self, assets: list[Asset]) -> Compilation:
         files: dict[str, str] = {}
+        slugs: dict[str, str] = {}
         for asset in assets:
             if asset.kind is not AssetKind.SKILL:
                 continue
             slug = self._slug(asset.name)
+            previous = slugs.get(slug)
+            if previous is not None:
+                raise ValueError(
+                    f"Skill names collide after slugification: {previous!r} and {asset.name!r}"
+                )
+            slugs[slug] = asset.name
             description = asset.description.replace("\n", " ").strip() or f"Portable skill: {slug}"
             files[f"skills/{slug}/SKILL.md"] = (
                 "---\n"

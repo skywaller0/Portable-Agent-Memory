@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "portable-agent-memory"
-version = "1.1.0"
+version = "1.1.1"
 description = "A local-first, MCP-first portable memory, role, and skill asset layer for AI agents."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "PAM Contributors" }]
+urls = { Homepage = "https://github.com/skywaller0/Portable-Agent-Memory", Repository = "https://github.com/skywaller0/Portable-Agent-Memory", Documentation = "https://github.com/skywaller0/Portable-Agent-Memory/tree/main/docs", Issues = "https://github.com/skywaller0/Portable-Agent-Memory/issues" }
 keywords = ["agents", "memory", "mcp", "skills", "persona"]
 classifiers = [
   "Development Status :: 4 - Beta",

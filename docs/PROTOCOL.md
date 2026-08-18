@@ -75,4 +75,4 @@ pam pack-migrate old.agentpack new.agentpack
 
 ## 版本关系
 
-Python 包、Canonical Schema、SQLite Schema 和 AgentPack 各自独立版本。包 `1.1.0` 使用 Canonical Schema `1.0`、SQLite Schema `3`、AgentPack `1.1`。SQLite v3 新增可重建的 Embedding 缓存，不改变 Canonical Asset。任一格式升级都必须提供兼容 Fixture、迁移说明和回归测试。
+Python 包、Canonical Schema、SQLite Schema 和 AgentPack 各自独立版本。包 `1.1.1` 使用 Canonical Schema `1.0`、SQLite Schema `3`、AgentPack `1.1`。SQLite v3 新增可重建的 Embedding 缓存，不改变 Canonical Asset。任一格式升级都必须提供兼容 Fixture、迁移说明和回归测试。

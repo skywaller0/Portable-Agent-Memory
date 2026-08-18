@@ -16,6 +16,7 @@ from pam.compiler import AssetCompiler
 from pam.config import PAMConfig
 from pam.errors import PAMError
 from pam.models import (
+    Asset,
     AssetKind,
     AssetStatus,
     Evidence,
@@ -720,11 +721,11 @@ def run(args: argparse.Namespace) -> int:
         return 0
     if args.command == "compile":
         kinds = [AssetKind(item) for item in args.kind] if args.kind else None
-        assets = service.store.list_assets(
+        assets = _list_all_assets(
+            service.store,
             kinds=kinds,
             statuses=[AssetStatus.ACTIVE],
             scope=scope_from_args(args),
-            limit=10000,
         )
         written = AssetCompiler().compile(assets, args.target).write_to(args.output)
         print_json({"target": args.target, "written": [str(path) for path in written]})
@@ -808,6 +809,30 @@ def _maintenance_store(store: Store) -> MaintenanceStore:
     if not isinstance(store, MaintenanceStore):
         raise NotImplementedError("the configured Store does not support maintenance")
     return store
+
+
+def _list_all_assets(
+    store: Store,
+    *,
+    kinds: list[AssetKind] | None = None,
+    statuses: list[AssetStatus] | None = None,
+    scope: Scope | None = None,
+) -> list[Asset]:
+    assets: list[Asset] = []
+    offset = 0
+    page_size = 1000
+    while True:
+        page = store.list_assets(
+            kinds=kinds,
+            statuses=statuses,
+            scope=scope,
+            limit=page_size,
+            offset=offset,
+        )
+        assets.extend(page)
+        if len(page) < page_size:
+            return assets
+        offset += len(page)
 
 
 def _governance_store(store: Store) -> DataGovernanceStore:

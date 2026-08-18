@@ -59,4 +59,4 @@ __all__ = [
     "validate_asset_document",
 ]
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"

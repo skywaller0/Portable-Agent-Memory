@@ -4,7 +4,7 @@
 
 Portable Agent Memory (PAM) is a **local-first, MCP-first cognitive asset layer for AI agents**. It turns durable memory, roles, and validated workflows into searchable, governed, portable assets.
 
-[![Version](https://img.shields.io/badge/version-1.1.0-5B5BD6?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.1.1-5B5BD6?style=flat-square)](#)
 [![Python](https://img.shields.io/badge/Python-3.11--3.13-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-1.x%20%7C%202.x-6F42C1?style=flat-square)](docs/en/MCP.md)
 [![Local First](https://img.shields.io/badge/local--first-yes-16A085?style=flat-square)](#why-pam)

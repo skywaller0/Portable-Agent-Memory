@@ -56,10 +56,18 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_integrity_report_and_fts_repair(self) -> None:
         memory = self.service.remember("Uses FastAPI")
+        duplicate = self.service.remember("Uses SQLite")
         with self.service.store.connect() as connection:
-            connection.execute("DELETE FROM assets_fts WHERE asset_id = ?", (memory.id,))
+            connection.execute("DELETE FROM assets_fts WHERE asset_id = ?", (duplicate.id,))
+            connection.execute(
+                "INSERT INTO assets_fts(asset_id, name, description, content) "
+                "SELECT asset_id, name, description, content FROM assets_fts WHERE asset_id = ?",
+                (memory.id,),
+            )
         report = self.service.store.integrity_report()
         self.assertFalse(report["ok"])
+        self.assertIn(duplicate.id, report["missing_fts_ids"])
+        self.assertIn(memory.id, report["duplicate_fts_ids"])
         self.service.store.rebuild_fts()
         self.assertTrue(self.service.store.integrity_report()["ok"])
 

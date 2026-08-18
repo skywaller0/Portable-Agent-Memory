@@ -37,6 +37,13 @@ class Store(Protocol):
         self, incoming: Asset, *, evidence: Evidence | None = None, actor: str = "user"
     ) -> Asset: ...
     def save_asset(self, asset: Asset, *, actor: str = "system") -> Asset: ...
+    def save_asset_if_version(
+        self,
+        asset: Asset,
+        *,
+        expected_version: int,
+        actor: str = "system",
+    ) -> Asset: ...
     def save_asset_revision(
         self,
         previous: Asset,
@@ -69,6 +76,7 @@ class Store(Protocol):
         statuses: Sequence[AssetStatus] | None = None,
         scope: Scope | None = None,
         limit: int = 100,
+        offset: int = 0,
     ) -> list[Asset]: ...
     def search(
         self,

@@ -4,7 +4,7 @@
 
 Portable Agent Memory（PAM）是一个 **local-first、MCP-first 的跨 Agent 认知资产层**。它把 Agent 的长期记忆、角色设定和验证过的工作流，变成可检索、可审核、可迁移、可复用的开放资产。
 
-[![Version](https://img.shields.io/badge/version-1.1.0-5B5BD6?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.1.1-5B5BD6?style=flat-square)](#)
 [![Python](https://img.shields.io/badge/Python-3.11--3.13-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-1.x%20%7C%202.x-6F42C1?style=flat-square)](docs/MCP.md)
 [![Local First](https://img.shields.io/badge/local--first-yes-16A085?style=flat-square)](#为什么选择-pam)

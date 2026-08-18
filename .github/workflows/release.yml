@@ -32,7 +32,7 @@ jobs:
           PY
       - name: Install build and quality dependencies
         run: python -m pip install build ".[dev]"
-      - run: python -m pytest
+      - run: python -m pytest --cov=pam --cov-report=term-missing --cov-fail-under=80
       - run: python -m mypy src/pam
       - run: python -m ruff check .
       - run: python -m build

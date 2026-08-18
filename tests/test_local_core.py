@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
 from pam.config import PAMConfig
-from pam.errors import AssetNotFoundError, PermissionDeniedError
+from pam.errors import AssetNotFoundError, InvalidTransitionError, PermissionDeniedError
 from pam.models import AssetStatus, Scope
 from pam.replay import ReplaySuite, run_replay_suite
 from pam.service import PAMService
@@ -118,6 +121,63 @@ class LocalCoreTests(unittest.TestCase):
         outside.write_bytes(backup.read_bytes())
         with self.assertRaisesRegex(ValueError, "backups directory"):
             service.store.verify_backup(outside)
+        with self.assertRaises(ValueError):
+            service.store.backup(label="part/../../outside")
+
+        invalid = service.store.backup(label="semantic-invalid")
+        connection = sqlite3.connect(invalid)
+        try:
+            connection.execute(
+                "UPDATE assets SET evidence_json = ? WHERE id = ?",
+                ('["ev_missing"]', retained.id),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        invalid_report = service.store.verify_backup(invalid)
+        self.assertFalse(invalid_report["valid"])
+        before_restore = service.store.get_asset(retained.id)
+        with self.assertRaisesRegex(ValueError, "backup validation failed"):
+            service.store.restore_backup(invalid, actor="test")
+        self.assertEqual(service.store.get_asset(retained.id).version, before_restore.version)
+
+    def test_lifecycle_transition_is_compare_and_swap(self) -> None:
+        service = PAMService(PAMConfig.defaults(self.home))
+        service.initialize()
+        candidate = service.create_role("race", "race test")
+        barrier = threading.Barrier(2)
+        results: list[str] = []
+        errors: list[type[Exception]] = []
+
+        def worker(status: AssetStatus) -> None:
+            worker_service = PAMService(PAMConfig.load(self.home))
+            worker_service.initialize()
+            original = worker_service.store.get_asset
+
+            def delayed(asset_id: str):
+                value = original(asset_id)
+                barrier.wait()
+                return value
+
+            worker_service.store.get_asset = delayed  # type: ignore[method-assign]
+            try:
+                results.append(
+                    worker_service.transition(
+                        candidate.id, status, approved=True, actor=status.value
+                    ).status.value
+                )
+            except Exception as error:
+                errors.append(type(error))
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(worker, AssetStatus.ACTIVE),
+                executor.submit(worker, AssetStatus.REJECTED),
+            ]
+            for future in futures:
+                future.result()
+        self.assertEqual(len(results), 1)
+        self.assertEqual(errors, [InvalidTransitionError])
 
     def test_executable_replay_records_details_and_stale_result_blocks_promotion(self) -> None:
         config = PAMConfig.defaults(self.home)
