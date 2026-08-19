@@ -36,7 +36,7 @@ jobs:
       - run: python -m mypy src/pam
       - run: python -m ruff check .
       - run: python -m build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: portable-agent-memory-${{ github.ref_name }}
           path: dist/
